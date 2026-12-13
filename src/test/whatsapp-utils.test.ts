@@ -22,6 +22,17 @@ describe("CONTACT_CONFIG", () => {
     expect(CONTACT_CONFIG.location).toBe("Thane, Maharashtra, India");
     expect(CONTACT_CONFIG.responseTime).toBe("Usually within 2 hours");
     expect(CONTACT_CONFIG.partnerFormUrl).toBe("https://forms.gle/XR7p3yEcvzdZzZms9");
+    expect(CONTACT_CONFIG.whatsappMessages).toEqual({
+      contact: "Hello Team GuruCool, I would like to get in touch.",
+      bookDemo: "Hello Team GuruCool, I would like to book a structural walkthrough.",
+    });
+  });
+
+  it("keeps phone tel: links and email mailto: link consistent with displayed values", () => {
+    for (const phone of CONTACT_CONFIG.phones) {
+      expect(phone.href).toBe(`tel:+${phone.display.replace(/\D/g, "")}`);
+    }
+    expect(CONTACT_CONFIG.email.href).toBe(`mailto:${CONTACT_CONFIG.email.address}`);
   });
 
   it("matches existing static WhatsApp greeting URLs for Contact Us and Book Demo", () => {
@@ -45,12 +56,12 @@ describe("buildWhatsAppUrl", () => {
     expect(url).toBe("https://wa.me/917058905200?text=Hello");
   });
 
-  it("encodes spaces, special characters, and multiline messages properly", () => {
-    const message = "Fees & Attendance + 100%? #1\nLine 2: Call back!";
+  it("encodes spaces, special characters, unicode, and multiline messages properly", () => {
+    const message = "Fees & Attendance + 100%? #1\nLine 2: Fee = ₹5,000 (Call back!)";
     const url = buildWhatsAppUrl("917058905200", message);
 
     expect(url).toBe(
-      "https://wa.me/917058905200?text=Fees%20%26%20Attendance%20%2B%20100%25%3F%20%231%0ALine%202%3A%20Call%20back!",
+      "https://wa.me/917058905200?text=Fees%20%26%20Attendance%20%2B%20100%25%3F%20%231%0ALine%202%3A%20Fee%20%3D%20%E2%82%B95%2C000%20(Call%20back!)",
     );
     expect(decodeURIComponent(url.split("?text=")[1])).toBe(message);
   });
@@ -59,6 +70,12 @@ describe("buildWhatsAppUrl", () => {
     expect(buildWhatsAppUrl("917058905200")).toBe("https://wa.me/917058905200");
     expect(buildWhatsAppUrl("917058905200", "")).toBe("https://wa.me/917058905200");
     expect(buildWhatsAppUrl("917058905200", "   \n\t  ")).toBe("https://wa.me/917058905200");
+    expect(buildWhatsAppUrl("917058905200", null as unknown as string)).toBe("https://wa.me/917058905200");
+  });
+
+  it("accepts boundary E.164 digit lengths (7 to 15 digits)", () => {
+    expect(buildWhatsAppUrl("1234567", "Hi")).toBe("https://wa.me/1234567?text=Hi");
+    expect(buildWhatsAppUrl("+123456789012345", "Hi")).toBe("https://wa.me/123456789012345?text=Hi");
   });
 
   it("throws an error for missing, empty, or invalid destination phone numbers", () => {
@@ -67,13 +84,28 @@ describe("buildWhatsAppUrl", () => {
     expect(() => buildWhatsAppUrl(undefined as unknown as string)).toThrow(
       "WhatsApp phone number is required.",
     );
+    expect(() => buildWhatsAppUrl(null as unknown as string)).toThrow(
+      "WhatsApp phone number is required.",
+    );
     expect(() => buildWhatsAppUrl("abc1234567")).toThrow(
       "WhatsApp phone number contains invalid characters.",
     );
     expect(() => buildWhatsAppUrl("917058905200!")).toThrow(
       "WhatsApp phone number contains invalid characters.",
     );
-    expect(() => buildWhatsAppUrl("12345")).toThrow(
+    expect(() => buildWhatsAppUrl("(91) 7058905200")).toThrow(
+      "WhatsApp phone number contains invalid characters.",
+    );
+    expect(() => buildWhatsAppUrl("91+7058905200")).toThrow(
+      "WhatsApp phone number contains invalid characters.",
+    );
+    expect(() => buildWhatsAppUrl("+")).toThrow(
+      "WhatsApp phone number contains invalid characters.",
+    );
+    expect(() => buildWhatsAppUrl("---")).toThrow(
+      "WhatsApp phone number must contain between 7 and 15 digits.",
+    );
+    expect(() => buildWhatsAppUrl("123456")).toThrow(
       "WhatsApp phone number must contain between 7 and 15 digits.",
     );
     expect(() => buildWhatsAppUrl("1234567890123456")).toThrow(
@@ -89,8 +121,32 @@ describe("buildGuruCoolWhatsAppUrl", () => {
     expect(decodeURIComponent(url.split("?text=")[1])).toBe("User Phone: +91 98765 43210");
   });
 
-  it("returns the base GuruCool WhatsApp URL when no message is provided", () => {
+  it("returns the base GuruCool WhatsApp URL when message is omitted or blank", () => {
     expect(buildGuruCoolWhatsAppUrl()).toBe(`https://wa.me/${CONTACT_CONFIG.whatsappNumber}`);
+    expect(buildGuruCoolWhatsAppUrl("")).toBe(`https://wa.me/${CONTACT_CONFIG.whatsappNumber}`);
+    expect(buildGuruCoolWhatsAppUrl("   \n  ")).toBe(`https://wa.me/${CONTACT_CONFIG.whatsappNumber}`);
+  });
+
+  it("round-trips formatted Contact Us and Book Demo messages cleanly", () => {
+    const contactMsg = formatContactWhatsAppMessage({
+      name: "Ananya Sharma",
+      phone: "+91 98765 43210",
+      school: "Sunrise Public School",
+      city: "Thane",
+      notes: "100% digital & transparent?",
+    });
+    const contactUrl = buildGuruCoolWhatsAppUrl(contactMsg);
+    expect(decodeURIComponent(contactUrl.split("?text=")[1])).toBe(contactMsg);
+
+    const demoMsg = formatWalkthroughWhatsAppMessage({
+      firstName: "Lokesh",
+      institution: "Apex Junior College",
+      email: "rahul@institution.edu",
+      phone: "+91 9876543210",
+      message: "Fee & attendance sync",
+    });
+    const demoUrl = buildGuruCoolWhatsAppUrl(demoMsg);
+    expect(decodeURIComponent(demoUrl.split("?text=")[1])).toBe(demoMsg);
   });
 });
 
@@ -133,14 +189,42 @@ describe("formatContactWhatsAppMessage", () => {
       phone: "9876543210",
       school: "Green Valley High",
       city: "Pune",
-      students: "   ",
-      priority: "",
-      notes: undefined,
     });
 
-    expect(message).toContain("Number of Students: Not specified");
-    expect(message).toContain("Priority Area: Not specified");
-    expect(message).toContain("Message: Not provided");
+    expect(message).toBe(
+      [
+        "Hello GuruCool Team,",
+        "",
+        "I would like to enquire about your services.",
+        "",
+        "Name: Rohan Mehta",
+        "Phone / WhatsApp: 9876543210",
+        "School Name: Green Valley High",
+        "City: Pune",
+        "Number of Students: Not specified",
+        "Priority Area: Not specified",
+        "Message: Not provided",
+        "",
+        "Looking forward to hearing from you.",
+        "",
+        "Thank you!",
+      ].join("\n"),
+    );
+
+    const blankOptional = formatContactWhatsAppMessage({
+      name: "Rohan Mehta",
+      phone: "98765 43210",
+      school: "Green Valley High",
+      city: "Pune",
+      students: "   ",
+      priority: "",
+      notes: "   \n ",
+    });
+
+    expect(blankOptional).toContain("Phone / WhatsApp: 98765 43210");
+    expect(blankOptional).toContain("Number of Students: Not specified");
+    expect(blankOptional).toContain("Priority Area: Not specified");
+    expect(blankOptional).toContain("Message: Not provided");
   });
 });
 
@@ -168,16 +252,36 @@ describe("formatWalkthroughWhatsAppMessage", () => {
     );
   });
 
-  it("falls back to 'Not provided' when operational challenge is empty or omitted", () => {
-    const message = formatWalkthroughWhatsAppMessage({
+  it("handles omitted or blank lastName without trailing space and falls back to 'Not provided' when challenge is omitted or blank", () => {
+    const omittedOptional = formatWalkthroughWhatsAppMessage({
       firstName: "Lokesh",
-      lastName: "Rahul",
+      institution: "Apex Junior College",
+      email: "rahul@institution.edu",
+      phone: "+91 9876543210",
+    });
+
+    expect(omittedOptional).toBe(
+      [
+        "*New Walkthrough Request - GuruCool*",
+        "",
+        "*Name:* Lokesh",
+        "*Institution:* Apex Junior College",
+        "*Email:* rahul@institution.edu",
+        "*Phone:* +91 9876543210",
+        "*Biggest challenge:* Not provided",
+      ].join("\n"),
+    );
+
+    const blankOptional = formatWalkthroughWhatsAppMessage({
+      firstName: "Lokesh",
+      lastName: "   ",
       institution: "Apex Junior College",
       email: "rahul@institution.edu",
       phone: "9876543210",
       message: "   ",
     });
 
-    expect(message).toContain("*Biggest challenge:* Not provided");
+    expect(blankOptional).toContain("*Name:* Lokesh\n");
+    expect(blankOptional).toContain("*Biggest challenge:* Not provided");
   });
 });

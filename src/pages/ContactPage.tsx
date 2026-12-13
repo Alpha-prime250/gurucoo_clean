@@ -8,9 +8,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { SEO } from "@/components/SEO";
+import { CONTACT_CONFIG } from "@/config/contactConfig";
+import { buildGuruCoolWhatsAppUrl, formatContactWhatsAppMessage } from "@/utils/whatsappUtils";
 
-const FORM_URL = "https://forms.gle/XR7p3yEcvzdZzZms9";
-const WHATSAPP_NUMBER = "917058905200";
 const REDIRECT_FEEDBACK_DELAY_MS = 400;
 const PHONE_NUMBER_PATTERN = /^(?:\+91 ?)?\d(?: ?\d){9}$/;
 
@@ -92,34 +92,6 @@ function validateForm(data: ContactFormData): FormErrors {
   }
 
   return errors;
-}
-
-function buildWhatsAppMessage(data: ContactFormData): string {
-  const name = data.name.trim();
-  const phone = data.phone.trim();
-  const school = data.school.trim();
-  const city = data.city.trim();
-  const students = data.students.trim();
-  const priority = data.priority.trim();
-  const notes = data.notes.trim();
-
-  return [
-    "Hello GuruCool Team,",
-    "",
-    "I would like to enquire about your services.",
-    "",
-    `Name: ${name}`,
-    `Phone / WhatsApp: ${phone}`,
-    `School Name: ${school}`,
-    `City: ${city}`,
-    `Number of Students: ${students || "Not specified"}`,
-    `Priority Area: ${priority || "Not specified"}`,
-    `Message: ${notes || "Not provided"}`,
-    "",
-    "Looking forward to hearing from you.",
-    "",
-    "Thank you!",
-  ].join("\n");
 }
 
 export default function ContactPage() {
@@ -209,9 +181,8 @@ export default function ContactPage() {
     setSubmissionStatus("redirecting");
     setFallbackWhatsAppUrl(null);
 
-    const message = buildWhatsAppMessage(formData);
-    const encodedMessage = encodeURIComponent(message);
-    const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodedMessage}`;
+    const message = formatContactWhatsAppMessage(formData);
+    const whatsappUrl = buildGuruCoolWhatsAppUrl(message);
 
     let opened = false;
     try {
@@ -263,38 +234,27 @@ export default function ContactPage() {
                   <div>
                     <h3 className="text-body-sm text-muted-foreground mb-2">Call or WhatsApp</h3>
                     <div className="space-y-2">
-                      <a
-                        href="tel:+917058905200"
-                        className="flex items-center gap-3 text-body-md text-foreground hover:text-primary transition-colors"
-                      >
-                        <Phone className="w-5 h-5 text-primary" />
-                        +91 70589 05200
-                      </a>
-                      <a
-                        href="tel:+918692072767"
-                        className="flex items-center gap-3 text-body-md text-foreground hover:text-primary transition-colors"
-                      >
-                        <Phone className="w-5 h-5 text-primary" />
-                        +91 86920 72767
-                      </a>
-                      <a
-                        href="tel:+919322815434"
-                        className="flex items-center gap-3 text-body-md text-foreground hover:text-primary transition-colors"
-                      >
-                        <Phone className="w-5 h-5 text-primary" />
-                        +91 93228 15434
-                      </a>
+                      {CONTACT_CONFIG.phones.map((phone) => (
+                        <a
+                          key={phone.href}
+                          href={phone.href}
+                          className="flex items-center gap-3 text-body-md text-foreground hover:text-primary transition-colors"
+                        >
+                          <Phone className="w-5 h-5 text-primary" />
+                          {phone.display}
+                        </a>
+                      ))}
                     </div>
                   </div>
 
                   <div>
                     <h3 className="text-body-sm text-muted-foreground mb-2">Email</h3>
                     <a
-                      href="mailto:edu.gurucool@gmail.com"
+                      href={CONTACT_CONFIG.email.href}
                       className="flex items-center gap-3 text-body-md text-foreground hover:text-primary transition-colors"
                     >
                       <Mail className="w-5 h-5 text-primary" />
-                      edu.gurucool@gmail.com
+                      {CONTACT_CONFIG.email.address}
                     </a>
                   </div>
 
@@ -302,7 +262,7 @@ export default function ContactPage() {
                     <h3 className="text-body-sm text-muted-foreground mb-2">Location</h3>
                     <div className="flex items-start gap-3 text-body-md text-foreground">
                       <MapPin className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
-                      Thane, Maharashtra, India
+                      {CONTACT_CONFIG.location}
                     </div>
                   </div>
 
@@ -310,7 +270,7 @@ export default function ContactPage() {
                     <h3 className="text-body-sm text-muted-foreground mb-2">Response Time</h3>
                     <div className="flex items-center gap-3 text-body-md text-foreground">
                       <Clock className="w-5 h-5 text-primary" />
-                      Usually within 2 hours
+                      {CONTACT_CONFIG.responseTime}
                     </div>
                   </div>
                 </div>
@@ -318,7 +278,7 @@ export default function ContactPage() {
                 <div className="mt-8">
                   <Button asChild size="lg" className="w-full gap-2 bg-whatsapp hover:bg-whatsapp-hover">
                     <a
-                      href="https://wa.me/917058905200?text=Hello%20Team%20GuruCool%2C%20I%20would%20like%20to%20get%20in%20touch."
+                      href={buildGuruCoolWhatsAppUrl(CONTACT_CONFIG.whatsappMessages.contact)}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
@@ -333,7 +293,7 @@ export default function ContactPage() {
                   <h3 className="text-heading-md font-bold text-foreground mb-2">Want to partner with us or apply?</h3>
                   <p className="text-body-sm text-muted-foreground mb-4">Use our form and we'll respond shortly.</p>
                   <a
-                    href={FORM_URL}
+                    href={CONTACT_CONFIG.partnerFormUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 text-body-sm font-medium text-primary hover:underline"

@@ -8,9 +8,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { CheckCircle2, MessageCircle } from "lucide-react";
 import { useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-
-const WHATSAPP_NUMBER = "917058905200";
-const WHATSAPP_LINK = `https://wa.me/${WHATSAPP_NUMBER}?text=Hello%20Team%20GuruCool%2C%20I%20would%20like%20to%20book%20a%20structural%20walkthrough.`;
+import { CONTACT_CONFIG } from "@/config/contactConfig";
+import { buildGuruCoolWhatsAppUrl, formatWalkthroughWhatsAppMessage } from "@/utils/whatsappUtils";
 
 type FieldName = "firstName" | "lastName" | "institution" | "email" | "phone" | "message";
 type FormValues = Record<FieldName, string>;
@@ -79,18 +78,6 @@ function validate(v: FormValues): FormErrors {
   return e;
 }
 
-function buildWhatsAppMessage(v: FormValues): string {
-  return [
-    "*New Walkthrough Request - GuruCool*",
-    "",
-    `*Name:* ${[v.firstName.trim(), v.lastName.trim()].filter(Boolean).join(" ")}`,
-    `*Institution:* ${v.institution.trim()}`,
-    `*Email:* ${v.email.trim()}`,
-    `*Phone:* +91 ${parseIndianMobile(v.phone) ?? v.phone.trim()}`,
-    `*Biggest challenge:* ${v.message.trim() || "Not provided"}`,
-  ].join("\n");
-}
-
 export default function BookDemoPage() {
   const [values, setValues] = useState<FormValues>(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -115,7 +102,15 @@ export default function BookDemoPage() {
       document.getElementById(firstBad)?.focus();
       return;
     }
-    const url = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(buildWhatsAppMessage(values))}`;
+    const message = formatWalkthroughWhatsAppMessage({
+      firstName: values.firstName,
+      lastName: values.lastName,
+      institution: values.institution,
+      email: values.email,
+      phone: `+91 ${parseIndianMobile(values.phone) ?? values.phone.trim()}`,
+      message: values.message,
+    });
+    const url = buildGuruCoolWhatsAppUrl(message);
     setWaUrl(url);
     // Opening WhatsApp does not mean the enquiry was sent: the user must tap Send there.
   
@@ -182,7 +177,7 @@ export default function BookDemoPage() {
               <div className="border-t border-border pt-8">
                 <p className="text-sm text-muted-foreground mb-4">Prefer to talk right now?</p>
                 <Button asChild variant="outline" className="gap-2 bg-whatsapp/10 border-whatsapp/20 text-whatsapp-hover hover:bg-whatsapp hover:text-white transition-colors">
-                  <a href={WHATSAPP_LINK} target="_blank" rel="noopener noreferrer">
+                  <a href={buildGuruCoolWhatsAppUrl(CONTACT_CONFIG.whatsappMessages.bookDemo)} target="_blank" rel="noopener noreferrer">
                     <MessageCircle className="w-5 h-5" />
                     Connect on WhatsApp
                   </a>

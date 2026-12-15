@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import CareersPage from "@/pages/CareersPage";
 
-const APPLY_FORM_LINK = "https://forms.gle/XR7p3yEcvzdZzZms9";
+const APPLY_FORM_LINK = "https://forms.gle/pcv6BNHcHtxo6f129";
 
 function renderCareers() {
   return render(

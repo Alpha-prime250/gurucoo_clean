@@ -8,9 +8,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { CheckCircle2, MessageCircle } from "lucide-react";
 import { useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-
-const WHATSAPP_NUMBER = "917058905200";
-const WHATSAPP_LINK = `https://wa.me/${WHATSAPP_NUMBER}?text=Hello%20Team%20GuruCool%2C%20I%20would%20like%20to%20book%20a%20structural%20walkthrough.`;
+import { CONTACT_CONFIG } from "@/config/contactConfig";
+import { buildGuruCoolWhatsAppUrl, formatWalkthroughWhatsAppMessage } from "@/utils/whatsappUtils";
 
 type FieldName = "firstName" | "lastName" | "institution" | "email" | "phone" | "message";
 type FormValues = Record<FieldName, string>;
@@ -18,19 +17,37 @@ type FormErrors = Partial<Record<FieldName, string>>;
 
 const EMPTY_FORM: FormValues = { firstName: "", lastName: "", institution: "", email: "", phone: "", message: "" };
 
-// Character limit
-const MAX = { firstName: 50, lastName: 50, institution: 100, email: 254, phone: 10, message: 500 };
+// Character limits
+const MAX = { firstName: 50, lastName: 50, institution: 100, email: 254, message: 500 };
 
 const NAME_RE = /^[\p{L}\p{M}][\p{L}\p{M}\s.'-]*$/u;
 const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
-const PHONE_RE = /^[6-9]\d{9}$/; // Indian mobile: 10 digits
+const PHONE_RE = /^[6-9]\d{9}$/; // Indian mobile: 10 digits, starts with 6-9
 
-// Keep only digits 
-function onlyDigits(raw: string): string {
-  let digits = raw.replace(/\D/g, "");
-  if (digits.length > 10 && digits.startsWith("91")) digits = digits.slice(2);
-  else if (digits.length > 10 && digits.startsWith("0")) digits = digits.slice(1);
-  return digits.slice(0, MAX.phone);
+/**
+ * Returns the 10-digit mobile number, or null if the entry is malformed.
+ * Accepts: 9876543210, +919876543210, +91 98765 43210, 91-98765-43210
+ * Spaces and hyphens are allowed as separators. Nothing is dropped silently:
+ * letters, extra digits, wrong prefixes etc. make the entry invalid.
+ */
+function parseIndianMobile(raw: string): string | null {
+  const input = raw.trim();
+  if (!/^\+?[\d\s-]+$/.test(input)) return null; // only digits, spaces, hyphens, optional leading +
+  const hasPlus = input.startsWith("+");
+  const digits = input.replace(/\D/g, "");
+
+  let national: string;
+  if (hasPlus) {
+    if (!digits.startsWith("91") || digits.length !== 12) return null; // +91 + 10 digits
+    national = digits.slice(2);
+  } else if (digits.length === 12 && digits.startsWith("91")) {
+    national = digits.slice(2);
+  } else if (digits.length === 10) {
+    national = digits;
+  } else {
+    return null;
+  }
+  return PHONE_RE.test(national) ? national : null;
 }
 
 function validate(v: FormValues): FormErrors {
@@ -44,48 +61,37 @@ function validate(v: FormValues): FormErrors {
   else if (first.length < 2) e.firstName = "First name must be at least 2 characters.";
   else if (!NAME_RE.test(first)) e.firstName = "Use letters only.";
 
-  if (!last) e.lastName = "Last name is required.";
-  else if (!NAME_RE.test(last)) e.lastName = "Use letters only.";
+  // Last name is optional
+  if (last && !NAME_RE.test(last)) e.lastName = "Use letters only.";
 
   if (!inst) e.institution = "Institution name is required.";
-  else if (inst.length < 3) e.institution = "Institution name must be at least 3 characters.";
+  else if (inst.length < 2) e.institution = "Institution name must be at least 2 characters.";
 
   if (!email) e.email = "Work email is required.";
-  else if (!EMAIL_RE.test(email)) e.email = "Enter a valid email, e.g. yash@institution.edu";
+  else if (!EMAIL_RE.test(email)) e.email = "Enter a valid email, e.g. rahul@institution.edu";
 
-    if (!v.phone) e.phone = "Phone number is required.";
-  else if (!PHONE_RE.test(v.phone)) e.phone = "Invalid mobile number.";
+  if (!v.phone.trim()) e.phone = "Phone number is required.";
+  else if (!parseIndianMobile(v.phone)) e.phone = "Invalid mobile number.";
 
   if (v.message.length > MAX.message) e.message = `Please keep this under ${MAX.message} characters.`;
 
   return e;
 }
 
-function buildWhatsAppMessage(v: FormValues): string {
-  return [
-    "*New Walkthrough Request - GuruCool*",
-    "",
-    `*Name:* ${v.firstName.trim()} ${v.lastName.trim()}`,
-    `*Institution:* ${v.institution.trim()}`,
-    `*Email:* ${v.email.trim()}`,
-    `*Phone:* +91 ${v.phone}`,
-    `*Biggest challenge:* ${v.message.trim() || "Not provided"}`,
-  ].join("\n");
-}
-
 export default function BookDemoPage() {
   const [values, setValues] = useState<FormValues>(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
+  const [waStatus, setWaStatus] = useState<"idle" | "opened" | "blocked">("idle");
+  const [waUrl, setWaUrl] = useState("");
 
   const setField = (name: FieldName, value: string) => {
     setValues((prev) => ({ ...prev, [name]: value }));
     setErrors((prev) => ({ ...prev, [name]: undefined }));
+    setWaStatus("idle");
   };
 
   const handleText = (name: FieldName) => (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setField(name, e.target.value);
-
-  const handlePhone = (e: ChangeEvent<HTMLInputElement>) => setField("phone", onlyDigits(e.target.value));
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -96,8 +102,25 @@ export default function BookDemoPage() {
       document.getElementById(firstBad)?.focus();
       return;
     }
-    const url = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(buildWhatsAppMessage(values))}`;
-    window.open(url, "_blank", "noopener,noreferrer");
+    const message = formatWalkthroughWhatsAppMessage({
+      firstName: values.firstName,
+      lastName: values.lastName,
+      institution: values.institution,
+      email: values.email,
+      phone: `+91 ${parseIndianMobile(values.phone) ?? values.phone.trim()}`,
+      message: values.message,
+    });
+    const url = buildGuruCoolWhatsAppUrl(message);
+    setWaUrl(url);
+    // Opening WhatsApp does not mean the enquiry was sent: the user must tap Send there.
+  
+    const win = window.open(url, "_blank");
+    if (win) {
+      win.opener = null;
+      setWaStatus("opened");
+    } else {
+      setWaStatus("blocked");
+    }
   };
 
   const err = (name: FieldName) =>
@@ -154,7 +177,7 @@ export default function BookDemoPage() {
               <div className="border-t border-border pt-8">
                 <p className="text-sm text-muted-foreground mb-4">Prefer to talk right now?</p>
                 <Button asChild variant="outline" className="gap-2 bg-whatsapp/10 border-whatsapp/20 text-whatsapp-hover hover:bg-whatsapp hover:text-white transition-colors">
-                  <a href={WHATSAPP_LINK} target="_blank" rel="noopener noreferrer">
+                  <a href={buildGuruCoolWhatsAppUrl(CONTACT_CONFIG.whatsappMessages.bookDemo)} target="_blank" rel="noopener noreferrer">
                     <MessageCircle className="w-5 h-5" />
                     Connect on WhatsApp
                   </a>
@@ -173,7 +196,7 @@ export default function BookDemoPage() {
                     {err("firstName")}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="lastName">Last Name</Label>
+                    <Label htmlFor="lastName">Last Name (Optional)</Label>
                     <Input id="lastName" name="family-name" value={values.lastName} onChange={handleText("lastName")} maxLength={MAX.lastName} autoComplete="family-name" placeholder="Rahul" className={inputClass("lastName")} aria-invalid={!!errors.lastName} aria-describedby={errors.lastName ? "lastName-error" : undefined} />
                     {err("lastName")}
                   </div>
@@ -193,10 +216,7 @@ export default function BookDemoPage() {
 
                 <div className="space-y-2">
                   <Label htmlFor="phone">Phone Number</Label>
-                  <div className="flex items-stretch">
-                    <span className="inline-flex items-center px-3 border border-r-0 border-input rounded-l-md bg-muted text-sm text-muted-foreground select-none" aria-hidden="true">+91</span>
-                    <Input id="phone" name="tel" type="tel" inputMode="numeric" pattern="[0-9]*" value={values.phone} onChange={handlePhone} maxLength={MAX.phone} autoComplete="tel-national" placeholder="10-digit mobile number" className={`${inputClass("phone")} rounded-l-none`} aria-invalid={!!errors.phone} aria-describedby={errors.phone ? "phone-error" : undefined} />
-                  </div>
+                  <Input id="phone" name="tel" type="tel" inputMode="tel" value={values.phone} onChange={handleText("phone")} autoComplete="tel" placeholder="+91 98765 43210" className={inputClass("phone")} aria-invalid={!!errors.phone} aria-describedby={errors.phone ? "phone-error" : undefined} />
                   {err("phone")}
                 </div>
 
@@ -212,6 +232,24 @@ export default function BookDemoPage() {
                 <Button type="submit" className="w-full bg-primary text-primary-foreground hover:bg-primary/90 text-lg py-6">
                   Request Walkthrough
                 </Button>
+                <p className="text-sm text-center text-muted-foreground">
+                  This opens WhatsApp with your details filled in. Tap <strong>Send</strong> in WhatsApp to complete your enquiry.
+                </p>
+
+                <div aria-live="polite">
+                  {waStatus === "opened" && (
+                    <div role="status" className="border border-primary/30 bg-primary/5 p-3 text-sm text-foreground">
+                      WhatsApp has opened with your message. Your enquiry is complete only after you tap <strong>Send</strong> there.
+                    </div>
+                  )}
+                  {waStatus === "blocked" && (
+                    <div role="alert" className="border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                      We could not open WhatsApp, so your enquiry has not been sent.{" "}
+                      <a href={waUrl} target="_blank" rel="noopener noreferrer" className="underline font-medium">Open WhatsApp manually</a>, then tap Send.
+                    </div>
+                  )}
+                </div>
+
                 <p className="text-xs text-center text-muted-foreground mt-4">
                   By submitting this form, you agree to our privacy policy.
                 </p>

@@ -31,7 +31,7 @@ npm run dev
 ## Contact
 
 - Email: edu.gurucool@gmail.com
-- Phone: +91 70589 05200
+- Phone: +91 7977627441
 - Location: Thane, Maharashtra, India
 
 © 2025 GuruCool. All rights reserved.
